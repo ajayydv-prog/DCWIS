@@ -127,7 +127,7 @@ html,body {
 /* Data-source freshness is distinct from HTTP connection success. */
 #status[data-freshness="checking"], #status[data-freshness="partial"],
 #status[data-freshness="stale"] { background:#493300; color:#ffd166; border-color:#ffb74d; }
-#status[data-freshness="updating"] { background:#073542; color:#80deea; border-color:#26c6da; }
+#status[data-freshness="updating"] { background:#003a10; color:#00ff88; border-color:#00cc66; }
 #status[data-freshness="offline"] { background:#3d1414; color:#ff8a80; border-color:#ef5350; }
 .rwy-freshness {
   font:700 clamp(8px,0.9vw,11px) 'Inter',sans-serif;
