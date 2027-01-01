@@ -2547,49 +2547,119 @@
     // ═══════════════════════════════════════════════════════════════
     //  FETCH DATA
     // ═══════════════════════════════════════════════════════════════
-    let consecutiveFetchFailures = 0;
-    const OFFLINE_AFTER_N_FAILURES = 3;
+    // UI freshness limits, not official operational warning criteria.
+    // /data supplies the actual per-runway observation epoch in seconds.
+    const LIVE_MAX_AGE_SEC = 120;
+    const MAX_CLOCK_SKEW_SEC = 15;
+    const LIVE_FETCH_TIMEOUT_MS = 5000;
+    const liveRunways = ['28', '10'];
+    const runwayReceived = { '28': false, '10': false };
+    let livePollStarted = false;
+    let livePollInFlight = false;
 
-    function setLiveStatus(){
-      consecutiveFetchFailures = 0;
-      const el = document.getElementById('status');
-      if(!el) return;
-      el.textContent = '⬤ LIVE';
-      el.style.borderColor = '#00cc66';
-      el.style.color = '#00ff88';
+    async function fetchJsonWithTimeout(url, timeoutMs) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const response = await fetch(url, { cache: 'no-store', signal: controller.signal });
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        return await response.json();
+      } finally {
+        clearTimeout(timer);
+      }
     }
 
-    function setOfflineStatus(){
-      const el = document.getElementById('status');
-      if(!el) return;
-      el.textContent = '⚠ OFFLINE';
-      el.style.borderColor = '#ff4444';
-      el.style.color = '#ff4444';
+    function hasRunwayReading(data) {
+      if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
+      return ['windSpeed_instant_rounded', 'windDirection_instant_rounded',
+        'temperature_instant_rounded', 'qnh_instant_rounded',
+        'pwd_mor_avgOneMin', 'pwd_rvr_avgOneMin'].some(key => {
+        const v = data[key];
+        return (typeof v === 'number' && Number.isFinite(v)) ||
+          (typeof v === 'string' && /^([PM])?\d+(\.\d+)?$/i.test(v.trim()));
+      });
     }
 
-    function fetchData(){
-      fetch(`${API_BASE}${DATA_ENDPOINT}`)
-        .then(res => {
-          if(!res.ok) throw new Error('HTTP '+res.status);
-          return res.json();
-        })
-        .then(data => {
-          if(data['10']) {
-            latestData['10'] = data['10'];
-            renderPanel('10');
-          }
-          if(data['28']) {
-            latestData['28'] = data['28'];
-            renderPanel('28');
-          }
-          setLiveStatus();
-          setTimeout(resizeLayout, 50);
-        })
-        .catch(err => {
-          console.error('Fetch error:', err);
-          consecutiveFetchFailures++;
-          if(consecutiveFetchFailures >= OFFLINE_AFTER_N_FAILURES) setOfflineStatus();
-        });
+    function observationAge(data, now = Date.now()) {
+      const raw = data?.dateTimeObject_seconds;
+      if (raw === null || raw === undefined || String(raw).trim() === '') return null;
+      const ts = Number(raw);
+      if (!Number.isFinite(ts) || ts <= 0) return null;
+      const age = now / 1000 - ts;
+      return age < -MAX_CLOCK_SKEW_SEC ? null : Math.max(0, age);
+    }
+
+    function freshnessAgeLabel(age) {
+      if (age === null) return 'time unknown';
+      if (age < 60) return Math.floor(age) + 's';
+      if (age < 3600) return Math.floor(age / 60) + 'm';
+      if (age < 86400) return Math.floor(age / 3600) + 'h';
+      return Math.floor(age / 86400) + 'd';
+    }
+
+    function runwayFreshness(rwy, now = Date.now()) {
+      const age = observationAge(latestData[rwy], now);
+      if (!livePollStarted) return { state: 'CHECKING', age };
+      if (!runwayReceived[rwy]) return { state: 'OFFLINE', age };
+      if (age === null || age > LIVE_MAX_AGE_SEC) return { state: 'STALE', age };
+      return { state: 'LIVE', age };
+    }
+
+    function refreshLiveStatus(now = Date.now()) {
+      const states = liveRunways.map(rwy => {
+        const { state, age } = runwayFreshness(rwy, now);
+        const detail = state === 'CHECKING' ? 'CHECKING' :
+          state === 'LIVE' ? 'LIVE ' + freshnessAgeLabel(age) :
+          state + (latestData[rwy] ? ' · ' + freshnessAgeLabel(age) : '');
+        const title = state === 'LIVE' ? 'Current observation age: ' + freshnessAgeLabel(age) :
+          state === 'CHECKING' ? 'Waiting for data' :
+          'Not current. ' + (latestData[rwy] ? 'Last known observation: ' + freshnessAgeLabel(age) + ' old.' : 'No observation received.');
+        for (const id of ['rwy-freshness-' + rwy, 'trend-live-pill-' + rwy]) {
+          const el = document.getElementById(id);
+          if (!el) continue;
+          el.textContent = detail;
+          el.dataset.freshness = state.toLowerCase();
+          el.title = title;
+        }
+        return { rwy, state, detail };
+      });
+      const state = !livePollStarted ? 'CHECKING' :
+        states.every(x => x.state === 'LIVE') ? 'LIVE' :
+        states.every(x => x.state === 'OFFLINE') ? 'OFFLINE' :
+        states.some(x => x.state === 'OFFLINE') ? 'PARTIAL' : 'STALE';
+      const status = document.getElementById('status');
+      if (status) {
+        status.textContent = (state === 'LIVE' ? '⬤ ' : state === 'CHECKING' ? '… ' : '⚠ ') + state;
+        status.dataset.freshness = state.toLowerCase();
+        status.title = states.map(x => 'RWY ' + x.rwy + ': ' + x.detail).join(' | ');
+      }
+    }
+
+    async function fetchData() {
+      refreshLiveStatus();
+      if (livePollInFlight) return; // Prevent overlapping, out-of-order polls.
+      livePollInFlight = true;
+      try {
+        const data = await fetchJsonWithTimeout(API_BASE + DATA_ENDPOINT, LIVE_FETCH_TIMEOUT_MS);
+        livePollStarted = true;
+        for (const rwy of liveRunways) {
+          const sample = data?.[rwy];
+          runwayReceived[rwy] = hasRunwayReading(sample);
+          if (runwayReceived[rwy]) latestData[rwy] = sample;
+        }
+        refreshLiveStatus();
+        for (const rwy of liveRunways) {
+          if (runwayReceived[rwy]) renderPanel(rwy);
+        }
+        setTimeout(resizeLayout, 50);
+      } catch (err) {
+        console.error('Fetch error:', err);
+        livePollStarted = true;
+        liveRunways.forEach(rwy => { runwayReceived[rwy] = false; });
+        refreshLiveStatus();
+      } finally {
+        livePollInFlight = false;
+      }
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -2638,10 +2708,7 @@
         if (e.target === this) closeHistory();
       });
 
-      document.getElementById('status').textContent = '⬤ LIVE';
-      document.getElementById('status').style.borderColor = '#00cc66';
-      document.getElementById('status').style.color = '#00ff88';
-      consecutiveFetchFailures = 0;
+      refreshLiveStatus();
     });
 
 
@@ -4142,7 +4209,38 @@
       `;
     }
 
+    // The radar API also supplies its own stale flag and age. Reject old
+    // or unverifiable frames before interpreting the headline / cell list.
+    const RADAR_MAX_AGE_SEC = 30 * 60;
+    function radarFreshness(data, now = Date.now()) {
+      if (!data || typeof data !== 'object') return { state: 'UNAVAILABLE', age: null };
+      const frame = Date.parse(data.latest_frame_time || '');
+      const generated = Date.parse(data.generated_at || '');
+      const frameAge = Number.isFinite(frame) ? (now - frame) / 1000 : null;
+      const generatedAge = Number.isFinite(generated) ? (now - generated) / 1000 : null;
+      const reportedAge = data.data_age_seconds == null ? null : Number(data.data_age_seconds);
+      const ages = [frameAge, generatedAge, reportedAge].filter(v => v !== null && Number.isFinite(v));
+      const age = ages.length ? Math.max(0, ...ages) : null;
+      if (data.stale === true || (age !== null && age > RADAR_MAX_AGE_SEC)) return { state: 'STALE', age };
+      if (frameAge === null || generatedAge === null ||
+          frameAge < -MAX_CLOCK_SKEW_SEC || generatedAge < -MAX_CLOCK_SKEW_SEC ||
+          !Array.isArray(data.tracks) || !Array.isArray(data.vicinity)) {
+        return { state: 'UNAVAILABLE', age };
+      }
+      return { state: 'LIVE', age };
+    }
+
+    function radarUnavailableHTML(data, status) {
+      const label = status.state === 'STALE' ? 'STALE — radar data is not current.' : 'Radar status unavailable.';
+      const frame = Number.isFinite(Date.parse(data?.latest_frame_time || ''))
+        ? '<br>Last radar frame: ' + escapeHtml(formatRadarTime(data.latest_frame_time)) : '';
+      return '<div class="ro-empty ro-stale">⚠ ' + label + frame +
+        '<br>Current radar conditions cannot be verified.</div>';
+    }
+
     function buildRadarOutlookHTML(data){
+      const freshness = radarFreshness(data);
+      if (freshness.state !== 'LIVE') return radarUnavailableHTML(data, freshness);
       const headline = data.headline || 'No outlook available.';
       const tracks = Array.isArray(data.tracks) ? data.tracks : [];
       const vicinity = Array.isArray(data.vicinity) ? data.vicinity : [];
@@ -4170,32 +4268,49 @@
     }
 
     let lastCloudData = null;
+    let cloudRefreshTimer = null;
+    let cloudFetchInFlight = false;
 
-    async function fetchAndRenderCloudInfo() {
+    function renderCloudStatus(data) {
       const content = document.getElementById('cloudContent');
       const timeHdr = document.getElementById('cloud-time-hdr');
+      const freshness = radarFreshness(data);
+      timeHdr.textContent = freshness.state === 'LIVE'
+        ? 'MOPA radar — ' + formatRadarTime(data.latest_frame_time)
+        : freshness.state === 'STALE' ? 'MOPA radar — STALE' : 'MOPA radar — Unavailable';
+      content.innerHTML = buildRadarOutlookHTML(data);
+    }
+
+    async function fetchAndRenderCloudInfo() {
+      if (cloudFetchInFlight) return;
+      cloudFetchInFlight = true;
       try {
-        const res = await fetch(`${API_BASE}${CLOUD_ENDPOINT}`);
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const data = await res.json();
+        if (lastCloudData && radarFreshness(lastCloudData).state !== 'LIVE') renderCloudStatus(lastCloudData);
+        const data = await fetchJsonWithTimeout(API_BASE + CLOUD_ENDPOINT, 10000);
         lastCloudData = data;
-        timeHdr.textContent = `MOPA radar — ${formatRadarTime(data.latest_frame_time)}`;
-        content.innerHTML = buildRadarOutlookHTML(data);
+        renderCloudStatus(data);
       } catch (err) {
         console.error('Radar outlook fetch failed:', err);
-        timeHdr.textContent = 'Unavailable';
-        content.innerHTML = `<div class="ro-empty" style="color:#ff5252;">⚠ Could not load radar outlook.<br>Backend / radar pipeline may be unreachable.</div>`;
+        lastCloudData = null;
+        renderCloudStatus(null);
+      } finally {
+        cloudFetchInFlight = false;
       }
     }
 
     window.openCloudInfo = function() {
       document.getElementById('cloudModal').classList.add('active');
-      document.getElementById('cloudContent').innerHTML = `<div class="ro-empty">Loading…</div>`;
+      document.getElementById('cloud-time-hdr').textContent = 'MOPA radar — Checking…';
+      document.getElementById('cloudContent').innerHTML = '<div class="ro-empty">Loading…</div>';
       fetchAndRenderCloudInfo();
+      if (cloudRefreshTimer) clearInterval(cloudRefreshTimer);
+      cloudRefreshTimer = setInterval(fetchAndRenderCloudInfo, 60000);
     };
 
     window.closeCloudInfo = function() {
       document.getElementById('cloudModal').classList.remove('active');
+      if (cloudRefreshTimer) clearInterval(cloudRefreshTimer);
+      cloudRefreshTimer = null;
     };
 
     document.getElementById('cloudModal').addEventListener('click', function(e) {
