@@ -2641,6 +2641,7 @@
         const { state, age } = runwayFreshness(rwy, now);
         const detail = state === 'CHECKING' && !latestData[rwy] ? 'CHECKING' :
           state === 'LIVE' ? 'LIVE ' + freshnessAgeLabel(age) :
+          state === 'UPDATING' ? 'LIVE · ' + (age === null ? 'time?' : freshnessAgeLabel(age) + ' lag') :
           state + (latestData[rwy] ? ' · ' + freshnessAgeLabel(age) : '');
         const title = state === 'LIVE' ? 'Current observation age: ' + freshnessAgeLabel(age) :
           state === 'UPDATING' ? 'Source timestamps advancing; reported observation age: ' + freshnessAgeLabel(age) + '. Current observation time is not verified.' :
@@ -2663,7 +2664,9 @@
         states.some(x => x.state === 'CHECKING') ? 'CHECKING' : 'UPDATING';
       const status = document.getElementById('status');
       if (status) {
-        const label = (state === 'LIVE' ? '⬤ ' : state === 'UPDATING' ? '↻ ' : state === 'CHECKING' ? '… ' : '⚠ ') + state;
+        // LIVE describes the feed; each runway badge retains reported time lag.
+        const label = (state === 'LIVE' || state === 'UPDATING') ? '⬤ LIVE' :
+          (state === 'CHECKING' ? '… ' : '⚠ ') + state;
         if (status.textContent !== label) status.textContent = label;
         status.dataset.freshness = state.toLowerCase();
         status.title = states.map(x => 'RWY ' + x.rwy + ': ' + x.detail).join(' | ');
