@@ -2636,25 +2636,30 @@
       return { state: 'STALE', age };
     }
 
+    // Display only the feed labels LIVE and STALE; a dash is used
+    // while the first sample / progression check is still pending.
+    function visibleFeedStatus(state) {
+      return state === 'LIVE' || state === 'UPDATING' ? 'LIVE' :
+        state === 'CHECKING' ? '—' : 'STALE';
+    }
+
     function refreshLiveStatus(now = Date.now()) {
       const states = liveRunways.map(rwy => {
-        const { state, age } = runwayFreshness(rwy, now);
-        const detail = state === 'CHECKING' && !latestData[rwy] ? 'CHECKING' :
-          state === 'LIVE' ? 'LIVE ' + freshnessAgeLabel(age) :
-          state === 'UPDATING' ? 'LIVE · ' + (age === null ? 'time?' : freshnessAgeLabel(age) + ' lag') :
-          state + (latestData[rwy] ? ' · ' + freshnessAgeLabel(age) : '');
-        const title = state === 'LIVE' ? 'Current observation age: ' + freshnessAgeLabel(age) :
-          state === 'UPDATING' ? 'Source timestamps advancing; reported observation age: ' + freshnessAgeLabel(age) + '. Current observation time is not verified.' :
-          state === 'CHECKING' ? 'Checking source timestamp progression before marking current.' :
-          'Not current. ' + (latestData[rwy] ? 'Last known observation: ' + freshnessAgeLabel(age) + ' old.' : 'No observation received.');
+        const { state } = runwayFreshness(rwy, now);
+        const detail = visibleFeedStatus(state);
+        const title = state === 'LIVE' ? 'Live feed; current source timestamp.' :
+          state === 'UPDATING' ? 'Live feed is advancing; current observation time is not verified.' :
+          state === 'CHECKING' ? 'Checking incoming data.' :
+          state === 'OFFLINE' ? 'No current runway data received.' :
+          'Source data is stale or its timestamp cannot be verified.';
         for (const id of ['rwy-freshness-' + rwy, 'trend-live-pill-' + rwy]) {
           const el = document.getElementById(id);
           if (!el) continue;
-          el.textContent = detail;
+          if (el.textContent !== detail) el.textContent = detail;
           el.dataset.freshness = state.toLowerCase();
           el.title = title;
         }
-        return { rwy, state, detail };
+        return { rwy, state, detail, title };
       });
       const state = !livePollStarted ? 'CHECKING' :
         states.every(x => x.state === 'LIVE') ? 'LIVE' :
@@ -2664,12 +2669,11 @@
         states.some(x => x.state === 'CHECKING') ? 'CHECKING' : 'UPDATING';
       const status = document.getElementById('status');
       if (status) {
-        // LIVE describes the feed; each runway badge retains reported time lag.
-        const label = (state === 'LIVE' || state === 'UPDATING') ? '⬤ LIVE' :
-          (state === 'CHECKING' ? '… ' : '⚠ ') + state;
+        const detail = visibleFeedStatus(state);
+        const label = detail === 'LIVE' ? '⬤ LIVE' : detail === 'STALE' ? '⚠ STALE' : '—';
         if (status.textContent !== label) status.textContent = label;
         status.dataset.freshness = state.toLowerCase();
-        status.title = states.map(x => 'RWY ' + x.rwy + ': ' + x.detail).join(' | ');
+        status.title = 'Feed status | ' + states.map(x => 'RWY ' + x.rwy + ': ' + x.title).join(' | ');
       }
     }
 
