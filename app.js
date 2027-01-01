@@ -2554,6 +2554,7 @@
     const LIVE_FETCH_TIMEOUT_MS = 5000;
     const liveRunways = ['28', '10'];
     const runwayReceived = { '28': false, '10': false };
+    const runwayProgress = { '28': {}, '10': {} };
     let livePollStarted = false;
     let livePollInFlight = false;
 
@@ -2580,13 +2581,38 @@
       });
     }
 
-    function observationAge(data, now = Date.now()) {
+    function observationTimestamp(data) {
       const raw = data?.dateTimeObject_seconds;
       if (raw === null || raw === undefined || String(raw).trim() === '') return null;
       const ts = Number(raw);
-      if (!Number.isFinite(ts) || ts <= 0) return null;
+      return Number.isFinite(ts) && ts > 0 ? ts : null;
+    }
+
+    function observationAge(data, now = Date.now()) {
+      const ts = observationTimestamp(data);
+      if (ts === null) return null;
       const age = now / 1000 - ts;
       return age < -MAX_CLOCK_SKEW_SEC ? null : Math.max(0, age);
+    }
+
+    // Track source timestamp progression independently from absolute age:
+    // an advancing but offset/delayed feed is updating, not necessarily current.
+    function recordRunwayProgress(rwy, sample, now = Date.now()) {
+      const ts = observationTimestamp(sample);
+      const p = runwayProgress[rwy];
+      if (ts === null) {
+        runwayProgress[rwy] = {};
+        return;
+      }
+      if (p.stamp == null) {
+        runwayProgress[rwy] = { stamp: ts, firstSeen: now, lastAdvance: null };
+      } else if (ts < p.stamp) {
+        // Treat a backwards timestamp as unverified until a new advance.
+        runwayProgress[rwy] = { stamp: ts, firstSeen: now - LIVE_MAX_AGE_SEC * 1000 - 1, lastAdvance: null };
+      } else if (ts > p.stamp) {
+        p.stamp = ts;
+        p.lastAdvance = now;
+      }
     }
 
     function freshnessAgeLabel(age) {
@@ -2601,18 +2627,24 @@
       const age = observationAge(latestData[rwy], now);
       if (!livePollStarted) return { state: 'CHECKING', age };
       if (!runwayReceived[rwy]) return { state: 'OFFLINE', age };
-      if (age === null || age > LIVE_MAX_AGE_SEC) return { state: 'STALE', age };
-      return { state: 'LIVE', age };
+      if (age !== null && age <= LIVE_MAX_AGE_SEC) return { state: 'LIVE', age };
+      const p = runwayProgress[rwy];
+      if (p.lastAdvance != null && now - p.lastAdvance <= LIVE_MAX_AGE_SEC * 1000)
+        return { state: 'UPDATING', age };
+      if (p.firstSeen != null && p.lastAdvance == null && now - p.firstSeen <= LIVE_MAX_AGE_SEC * 1000)
+        return { state: 'CHECKING', age };
+      return { state: 'STALE', age };
     }
 
     function refreshLiveStatus(now = Date.now()) {
       const states = liveRunways.map(rwy => {
         const { state, age } = runwayFreshness(rwy, now);
-        const detail = state === 'CHECKING' ? 'CHECKING' :
+        const detail = state === 'CHECKING' && !latestData[rwy] ? 'CHECKING' :
           state === 'LIVE' ? 'LIVE ' + freshnessAgeLabel(age) :
           state + (latestData[rwy] ? ' · ' + freshnessAgeLabel(age) : '');
         const title = state === 'LIVE' ? 'Current observation age: ' + freshnessAgeLabel(age) :
-          state === 'CHECKING' ? 'Waiting for data' :
+          state === 'UPDATING' ? 'Source timestamps advancing; reported observation age: ' + freshnessAgeLabel(age) + '. Current observation time is not verified.' :
+          state === 'CHECKING' ? 'Checking source timestamp progression before marking current.' :
           'Not current. ' + (latestData[rwy] ? 'Last known observation: ' + freshnessAgeLabel(age) + ' old.' : 'No observation received.');
         for (const id of ['rwy-freshness-' + rwy, 'trend-live-pill-' + rwy]) {
           const el = document.getElementById(id);
@@ -2626,10 +2658,13 @@
       const state = !livePollStarted ? 'CHECKING' :
         states.every(x => x.state === 'LIVE') ? 'LIVE' :
         states.every(x => x.state === 'OFFLINE') ? 'OFFLINE' :
-        states.some(x => x.state === 'OFFLINE') ? 'PARTIAL' : 'STALE';
+        states.some(x => x.state === 'OFFLINE') ? 'PARTIAL' :
+        states.some(x => x.state === 'STALE') ? 'STALE' :
+        states.some(x => x.state === 'CHECKING') ? 'CHECKING' : 'UPDATING';
       const status = document.getElementById('status');
       if (status) {
-        status.textContent = (state === 'LIVE' ? '⬤ ' : state === 'CHECKING' ? '… ' : '⚠ ') + state;
+        const label = (state === 'LIVE' ? '⬤ ' : state === 'UPDATING' ? '↻ ' : state === 'CHECKING' ? '… ' : '⚠ ') + state;
+        if (status.textContent !== label) status.textContent = label;
         status.dataset.freshness = state.toLowerCase();
         status.title = states.map(x => 'RWY ' + x.rwy + ': ' + x.detail).join(' | ');
       }
@@ -2645,7 +2680,10 @@
         for (const rwy of liveRunways) {
           const sample = data?.[rwy];
           runwayReceived[rwy] = hasRunwayReading(sample);
-          if (runwayReceived[rwy]) latestData[rwy] = sample;
+          if (runwayReceived[rwy]) {
+            recordRunwayProgress(rwy, sample);
+            latestData[rwy] = sample;
+          }
         }
         refreshLiveStatus();
         for (const rwy of liveRunways) {
