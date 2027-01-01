@@ -9,7 +9,7 @@
   <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8/hammer.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2/dist/chartjs-plugin-zoom.min.js"></script>
-  <link rel="stylesheet" href="style.css?v=20270101-no-aw">
+  <link rel="stylesheet" href="style.css?v=20270101-freshness">
 
   <!-- PWA: installable app support -->
   <link rel="manifest" href="manifest.json">
@@ -26,7 +26,7 @@
     <div class="brand">VOGA <span>DCWIS</span></div>
     <div id="clock">—</div>
     <div class="top-btns">
-      <div id="status">⬤ LIVE</div>
+      <div id="status" data-freshness="checking" aria-live="polite">… CHECKING</div>
       <button class="icon-btn" id="settings-btn" onclick="openSettings()" title="Settings">⚙️</button>
       <button class="icon-btn" onclick="openSnapshot()" title="Station Snapshot / Print Report">🖨</button>
       <button class="icon-btn" id="radar-btn" onclick="openRadarModal()" title="Live Rain Radar">📡</button>
@@ -38,7 +38,7 @@
   </div>
   <div id="rwybar">
     <div class="rwybar-half">
-      <div class="rwy-wrap"><span class="rwy-txt">Runway</span><div class="rwy-num">28</div></div>
+      <div class="rwy-wrap"><span class="rwy-txt">Runway</span><div class="rwy-num">28</div><span class="rwy-freshness" id="rwy-freshness-28" data-freshness="checking">CHECKING</span></div>
       <select class="rwy-sel" id="mode-28" onchange="onModeChange('28',this.value)">
         <option value="instant" selected>Inst</option>
         <option value="1min">1Min</option>
@@ -47,7 +47,7 @@
       </select>
     </div>
     <div class="rwybar-half">
-      <div class="rwy-wrap"><span class="rwy-txt">Runway</span><div class="rwy-num">10</div></div>
+      <div class="rwy-wrap"><span class="rwy-txt">Runway</span><div class="rwy-num">10</div><span class="rwy-freshness" id="rwy-freshness-10" data-freshness="checking">CHECKING</span></div>
       <select class="rwy-sel" id="mode-10" onchange="onModeChange('10',this.value)">
         <option value="instant" selected>Inst</option>
         <option value="1min">1Min</option>
@@ -172,7 +172,7 @@
   <!-- ─── TREND DASHBOARD VIEW ─── -->
   <div id="trendView">
     <div class="trend-col" data-rwy="28">
-      <div class="trend-col-hdr">RUNWAY 28 <span class="trend-live-pill" id="trend-live-pill-28">● LIVE</span></div>
+      <div class="trend-col-hdr">RUNWAY 28 <span class="trend-live-pill" id="trend-live-pill-28" data-freshness="checking">CHECKING</span></div>
       <div class="trend-chart-box" data-param="windDirection"><canvas id="trend-28-windDirection"></canvas></div>
       <div class="trend-chart-box" data-param="windSpeed"><canvas id="trend-28-windSpeed"></canvas></div>
       <div class="trend-chart-box" data-param="rvr"><canvas id="trend-28-rvr"></canvas></div>
@@ -180,7 +180,7 @@
       <div class="trend-chart-box" data-param="temperature"><canvas id="trend-28-temperature"></canvas></div>
     </div>
     <div class="trend-col" data-rwy="10">
-      <div class="trend-col-hdr">RUNWAY 10 <span class="trend-live-pill" id="trend-live-pill-10">● LIVE</span></div>
+      <div class="trend-col-hdr">RUNWAY 10 <span class="trend-live-pill" id="trend-live-pill-10" data-freshness="checking">CHECKING</span></div>
       <div class="trend-chart-box" data-param="windDirection"><canvas id="trend-10-windDirection"></canvas></div>
       <div class="trend-chart-box" data-param="windSpeed"><canvas id="trend-10-windSpeed"></canvas></div>
       <div class="trend-chart-box" data-param="rvr"><canvas id="trend-10-rvr"></canvas></div>
@@ -351,5 +351,5 @@
   </div>
 
   <!-- Settings popup (#settingsModal) is built by app.js at startup -->
-  <script src="app.js?v=20270101-no-aw"></script>
+  <script src="app.js?v=20270101-freshness"></script>
 </body></html>
