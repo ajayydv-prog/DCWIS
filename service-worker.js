@@ -11,7 +11,7 @@
 //  static app-shell files below are cached. Bump CACHE_NAME when
 //  shipping a new shell version to force clients to refresh.
 // ═══════════════════════════════════════════════════════════════
-const CACHE_NAME = 'dcwis-shell-v2';
+const CACHE_NAME = 'dcwis-shell-v3';
 const SHELL_PATHS = ['/', '/index.html', '/style.css', '/app.js', '/manifest.json'];
 
 self.addEventListener('install', (event) => {
