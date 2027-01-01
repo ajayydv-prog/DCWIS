@@ -134,12 +134,12 @@ html,body {
   white-space:nowrap; line-height:1.2; color:var(--sub);
 }
 .rwy-freshness[data-freshness="live"], .trend-live-pill[data-freshness="live"] { color:#00c853; }
-.rwy-freshness[data-freshness="updating"], .trend-live-pill[data-freshness="updating"] { color:#26c6da; }
+.rwy-freshness[data-freshness="updating"], .trend-live-pill[data-freshness="updating"] { color:#00c853; }
 .rwy-freshness[data-freshness="stale"], .trend-live-pill[data-freshness="stale"] { color:#ffb74d; }
 .rwy-freshness[data-freshness="offline"], .trend-live-pill[data-freshness="offline"] { color:#ff5252; }
 .rwy-freshness[data-freshness="checking"], .trend-live-pill[data-freshness="checking"] { color:#ffb74d; }
 .ro-empty.ro-stale { color:#ffb74d; font-weight:700; }
-body:not(.dark) .rwy-freshness[data-freshness="updating"] { color:#007c91; }
+body:not(.dark) .rwy-freshness[data-freshness="updating"] { color:#087a36; }
 body:not(.dark) .rwy-freshness[data-freshness="live"] { color:#087a36; }
 body:not(.dark) .rwy-freshness[data-freshness="stale"],
 body:not(.dark) .rwy-freshness[data-freshness="checking"],
